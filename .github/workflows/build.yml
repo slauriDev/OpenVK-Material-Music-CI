@@ -98,63 +98,11 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon assembleDebug 2>&1 | tee "$RUNNER_TEMP/build-apk.log"
 
-      - name: Package APK
-        id: package_apk
+      - name: Verify APK
         run: |
-          mkdir -p release
-          cp source/app/build/outputs/apk/debug/app-debug.apk release/OpenVK-Material-Music.apk
-          cd release
-          zip -q OpenVK-Material-Music.zip OpenVK-Material-Music.apk
-          unzip -t OpenVK-Material-Music.zip
-          test -s OpenVK-Material-Music.apk
-          test -s OpenVK-Material-Music.zip
-
-      - name: Publish APK to Telegram
-        id: publish_telegram
-        if: success() && github.ref == 'refs/heads/main'
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          SOURCE_SHA: ${{ github.sha }}
-          SOURCE_REPOSITORY: slauriDev/OpenVK-Material-Music
-        run: |
-          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
-            echo "Telegram publishing skipped: credentials are not configured."
-            exit 0
-          fi
-          SOURCE_SHA=$(git -C source rev-parse HEAD)
-          COMMIT_TITLE=$(git -C source log -1 --format=%s "$SOURCE_SHA")
-          export SOURCE_SHA COMMIT_TITLE
-          python3 - <<'PY'
-          import html, os, subprocess
-          sha = os.environ["SOURCE_SHA"]
-          title = os.environ.get("COMMIT_TITLE", "")
-          run_url = f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}'
-          commit_url = f'https://github.com/slauriDev/OpenVK-Material-Music/commit/{sha}'
-          caption = (
-              '<b>OpenVK Material Music</b> · GitHub Actions\n'
-              f'Commit: <a href="{commit_url}">{sha[:8]}</a>\n'
-              f'{html.escape(title)}\n'
-              f'<a href="{run_url}">Лог сборки</a>'
-          )
-          with open(os.environ["GITHUB_ENV"], "a") as f:
-              f.write("TELEGRAM_CAPTION<<EOF\n" + caption + "\nEOF\n")
-          PY
-          curl --fail-with-body --silent --show-error \
-            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
-            --form-string "chat_id=${TELEGRAM_CHAT_ID}" \
-            --form "document=@release/OpenVK-Material-Music.zip" \
-            --form-string "caption=${TELEGRAM_CAPTION}" \
-            --form-string "parse_mode=HTML"
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: OpenVK-Material-Music
-          path: |
-            release/OpenVK-Material-Music.apk
-            release/OpenVK-Material-Music.zip
-          retention-days: 14
+          APK="source/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          file "$APK"
 
       - name: Finish Telegram status
         if: success()
@@ -175,7 +123,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_DM_CHAT_ID: ${{ secrets.TELEGRAM_DM_CHAT_ID }}
-          FAILED_STAGE: ${{ steps.build_apk.outcome == 'failure' && 'Сборка APK' || steps.package_apk.outcome == 'failure' && 'Упаковка APK' || steps.publish_telegram.outcome == 'failure' && 'Публикация в канал' || 'Подготовка окружения' }}
+          FAILED_STAGE: ${{ steps.build_apk.outcome == 'failure' && 'Сборка APK' || 'Подготовка окружения' }}
         run: |
           if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_DM_CHAT_ID" ]; then
             python3 .github/scripts/telegram_status.py fail \
