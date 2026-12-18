@@ -104,6 +104,55 @@ jobs:
           test -s "$APK"
           file "$APK"
 
+      - name: Package APK
+        id: package_apk
+        run: |
+          mkdir -p release
+          cp source/app/build/outputs/apk/debug/app-debug.apk release/OpenVK-Material-Music.apk
+          cd release
+          zip -q OpenVK-Material-Music.zip OpenVK-Material-Music.apk
+          unzip -t OpenVK-Material-Music.zip
+          test -s OpenVK-Material-Music.apk
+          test -s OpenVK-Material-Music.zip
+
+      - name: Publish APK to Telegram
+        id: publish_telegram
+        if: success() && github.ref == 'refs/heads/main'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_REPOSITORY: slauriDev/OpenVK-Material-Music
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram publishing skipped: credentials are not configured."
+            exit 0
+          fi
+          SOURCE_SHA=$(git -C source rev-parse HEAD)
+          COMMIT_TITLE=$(git -C source log -1 --format=%s "$SOURCE_SHA")
+          export SOURCE_SHA COMMIT_TITLE
+          python3 - <<'PY'
+          import html, os
+          sha = os.environ["SOURCE_SHA"]
+          title = os.environ.get("COMMIT_TITLE", "")
+          run_url = f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}'
+          commit_url = f'https://github.com/slauriDev/OpenVK-Material-Music/commit/{sha}'
+          caption = (
+              '<b>OpenVK Material Music</b> · GitHub Actions\\n'
+              f'Commit: <a href="{commit_url}">{sha[:8]}</a>\\n'
+              f'{html.escape(title)}\\n'
+              f'<a href="{run_url}">Лог сборки</a>'
+          )
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write("TELEGRAM_CAPTION<<EOF\\n" + caption + "\\nEOF\\n")
+          PY
+          curl --fail-with-body --silent --show-error \\
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \\
+            --form-string "chat_id=${TELEGRAM_CHAT_ID}" \\
+            --form "document=@release/OpenVK-Material-Music.zip" \\
+            --form-string "caption=${TELEGRAM_CAPTION}" \\
+            --form-string "parse_mode=HTML"
+
       - name: Finish Telegram status
         if: success()
         continue-on-error: true
