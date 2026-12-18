@@ -65,7 +65,8 @@ jobs:
       - name: Install Android SDK components
         working-directory: source
         run: |
-          yes | sdkmanager --licenses\n          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+          yes | sdkmanager --licenses
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Grant Gradle Wrapper permissions
         working-directory: source
@@ -119,7 +120,8 @@ jobs:
             exit 0
           fi
           SOURCE_SHA=$(git -C source rev-parse HEAD)
-          COMMIT_TITLE=$(git -C source log -1 --format=%s "$SOURCE_SHA")\n          export SOURCE_SHA COMMIT_TITLE
+          COMMIT_TITLE=$(git -C source log -1 --format=%s "$SOURCE_SHA")
+          export SOURCE_SHA COMMIT_TITLE
           python3 - <<'PY'
           import html, os, subprocess
           sha = os.environ["SOURCE_SHA"]
