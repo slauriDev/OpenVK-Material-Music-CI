@@ -119,8 +119,8 @@ jobs:
         id: publish_telegram
         if: success() && github.ref == 'refs/heads/main'
         env:
-          TELEGRAM_BOT_TOKEN: \${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: \${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
             echo "Telegram publishing skipped: credentials are not configured."
@@ -145,10 +145,10 @@ jobs:
               f.write("TELEGRAM_CAPTION<<EOF\n" + caption + "\nEOF\n")
           PY
           curl --fail-with-body --silent --show-error \
-            "https://api.telegram.org/bot\${TELEGRAM_BOT_TOKEN}/sendDocument" \
-            --form-string "chat_id=\${TELEGRAM_CHAT_ID}" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+            --form-string "chat_id=${TELEGRAM_CHAT_ID}" \
             --form "document=@release/OpenVK-Material-Music.zip" \
-            --form-string "caption=\${TELEGRAM_CAPTION}" \
+            --form-string "caption=${TELEGRAM_CAPTION}" \
             --form-string "parse_mode=HTML"
 
       - name: Finish Telegram status
