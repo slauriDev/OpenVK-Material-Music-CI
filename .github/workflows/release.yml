@@ -157,16 +157,6 @@ jobs:
           zip -q "OpenVK-Material-Music-${{ steps.version.outputs.version }}.zip" "OpenVK-Material-Music-${{ steps.version.outputs.version }}.apk"
           unzip -t "OpenVK-Material-Music-${{ steps.version.outputs.version }}.zip"
 
-      - name: Upload Release APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: OpenVK-Material-Music-${{ steps.version.outputs.version }}
-          path: |
-            output/OpenVK-Material-Music-${{ steps.version.outputs.version }}.apk
-            output/OpenVK-Material-Music-${{ steps.version.outputs.version }}.zip
-          if-no-files-found: error
-          retention-days: 90
-
       - name: Create lightweight Git tag
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
@@ -179,6 +169,42 @@ jobs:
           git -C source -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w 0)" \
             push origin "refs/tags/$VERSION"
           echo "- Created lightweight tag: [$VERSION](https://github.com/slauriDev/OpenVK-Material-Music/tree/$VERSION)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish Release APK to Telegram
+        if: success()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram publishing skipped: credentials are not configured."
+            exit 0
+          fi
+          COMMIT_TITLE=$(git -C source log -1 --format=%s "$SOURCE_SHA")
+          export COMMIT_TITLE
+          python3 - <<'PY'
+          import html, os
+          sha = os.environ["SOURCE_SHA"]
+          version = os.environ["VERSION"]
+          title = os.environ.get("COMMIT_TITLE", "")
+          run_url = f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}'
+          commit_url = f'https://github.com/slauriDev/OpenVK-Material-Music/commit/{sha}'
+          caption = (
+              f'<b>OpenVK Material Music · Release {version}</b>\\n'
+              f'Commit: <a href="{commit_url}">{sha[:8]}</a>\\n'
+              f'{html.escape(title)}\\n'
+              f'<a href="{run_url}">Лог сборки</a>'
+          )
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write("TELEGRAM_CAPTION<<EOF\\n" + caption + "\\nEOF\\n")
+          PY
+          curl --fail-with-body --silent --show-error \\
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \\
+            --form-string "chat_id=${TELEGRAM_CHAT_ID}" \\
+            --form "document=@output/OpenVK-Material-Music-${VERSION}.zip" \\
+            --form-string "caption=${TELEGRAM_CAPTION}" \\
+            --form-string "parse_mode=HTML"
 
       - name: Finish Telegram status
         if: success()
