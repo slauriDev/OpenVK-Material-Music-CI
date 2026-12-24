@@ -62,7 +62,7 @@ jobs:
             NEXT_MAJOR=$((MAJOR + 1))
           fi
           VERSION="$NEXT_MAJOR.$NEXT_MINOR"
-          if git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w 0)" ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null 2>&1; then
+          if git show-ref --verify --quiet "refs/tags/$VERSION"; then
             echo "::error::Tag $VERSION already exists on origin"
             exit 1
           fi
