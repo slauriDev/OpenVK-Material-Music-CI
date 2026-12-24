@@ -37,9 +37,9 @@ jobs:
           fi
           git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w 0)" \
             clone https://github.com/slauriDev/OpenVK-Material-Music.git source
-          git -C source fetch origin "$SOURCE_REF"
+          git -C source -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w 0)" fetch origin "$SOURCE_REF"
           git -C source checkout --detach FETCH_HEAD
-          git -C source fetch --tags origin
+          git -C source -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w 0)" fetch --tags origin
           SOURCE_SHA=$(git -C source rev-parse HEAD)
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           echo "Source commit: $SOURCE_SHA"
@@ -62,7 +62,7 @@ jobs:
             NEXT_MAJOR=$((MAJOR + 1))
           fi
           VERSION="$NEXT_MAJOR.$NEXT_MINOR"
-          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null 2>&1; then
+          if git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w 0)" ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null 2>&1; then
             echo "::error::Tag $VERSION already exists on origin"
             exit 1
           fi
