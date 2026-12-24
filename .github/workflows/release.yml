@@ -38,8 +38,8 @@ jobs:
           git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w 0)" \
             clone https://github.com/slauriDev/OpenVK-Material-Music.git source
           git -C source fetch origin "$SOURCE_REF"
-          git -C source fetch --tags origin
           git -C source checkout --detach FETCH_HEAD
+          git -C source fetch --tags origin
           SOURCE_SHA=$(git -C source rev-parse HEAD)
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           echo "Source commit: $SOURCE_SHA"
