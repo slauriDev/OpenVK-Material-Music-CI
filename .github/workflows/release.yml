@@ -1,0 +1,209 @@
+name: OpenVK Material Music · Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Исходный commit SHA или ветка (по умолчанию main)"
+        required: true
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ovkmusic-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout CI repository
+        uses: actions/checkout@v4
+
+      - name: Checkout source repository and tags
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          if [ -z "$SOURCE_REPO_TOKEN" ]; then
+            echo "::error::SOURCE_REPO_TOKEN is not configured"
+            exit 1
+          fi
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w 0)" \
+            clone https://github.com/slauriDev/OpenVK-Material-Music.git source
+          git -C source fetch origin "$SOURCE_REF"
+          git -C source fetch --tags origin
+          git -C source checkout --detach FETCH_HEAD
+          SOURCE_SHA=$(git -C source rev-parse HEAD)
+          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
+          echo "Source commit: $SOURCE_SHA"
+
+      - name: Calculate next release version
+        id: version
+        working-directory: source
+        run: |
+          LATEST_TAG=$(git tag --list | grep -E '^[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -z "$LATEST_TAG" ]; then
+            LATEST_TAG="1.1"
+          fi
+          MAJOR=${LATEST_TAG%.*}
+          MINOR=${LATEST_TAG#*.}
+          if [ "$MINOR" -lt 9 ]; then
+            NEXT_MINOR=$((MINOR + 1))
+            NEXT_MAJOR=$MAJOR
+          else
+            NEXT_MINOR=0
+            NEXT_MAJOR=$((MAJOR + 1))
+          fi
+          VERSION="$NEXT_MAJOR.$NEXT_MINOR"
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null 2>&1; then
+            echo "::error::Tag $VERSION already exists on origin"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "### Release build" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Version: `$VERSION`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Source commit: [$SOURCE_SHA](https://github.com/slauriDev/OpenVK-Material-Music/commit/$SOURCE_SHA)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Start Telegram status
+        continue-on-error: true
+        working-directory: source
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_DM_CHAT_ID: ${{ secrets.TELEGRAM_DM_CHAT_ID }}
+        run: |
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_DM_CHAT_ID" ]; then
+            python3 .github/scripts/telegram_status.py start
+          fi
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: source/**/*.gradle*
+
+      - name: Setup Android SDK
+        run: |
+          SDK="$ANDROID_HOME"
+          SDKMANAGER=$(find "$SDK/cmdline-tools" -type f -name sdkmanager -print -quit)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found"
+            exit 1
+          fi
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Install Android SDK components
+        working-directory: source
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+
+      - name: Grant Gradle Wrapper permissions
+        working-directory: source
+        run: chmod +x gradlew
+
+      - name: Restore signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 is not configured"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ovkmusic.jks"
+          test -s "$RUNNER_TEMP/ovkmusic.jks"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/ovkmusic.jks" >> "$GITHUB_ENV"
+
+      - name: Validate signing credentials
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not configured"
+              exit 1
+            fi
+          done
+
+      - name: Build Release APK
+        id: build_apk
+        working-directory: source
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon -PappVersionName="${{ steps.version.outputs.version }}" assembleRelease 2>&1 | tee "$RUNNER_TEMP/build-apk.log"
+
+      - name: Verify and package APK
+        run: |
+          APK="source/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          mkdir -p output
+          cp "$APK" "output/OpenVK-Material-Music-${{ steps.version.outputs.version }}.apk"
+          cd output
+          zip -q "OpenVK-Material-Music-${{ steps.version.outputs.version }}.zip" "OpenVK-Material-Music-${{ steps.version.outputs.version }}.apk"
+          unzip -t "OpenVK-Material-Music-${{ steps.version.outputs.version }}.zip"
+
+      - name: Upload Release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenVK-Material-Music-${{ steps.version.outputs.version }}
+          path: |
+            output/OpenVK-Material-Music-${{ steps.version.outputs.version }}.apk
+            output/OpenVK-Material-Music-${{ steps.version.outputs.version }}.zip
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Create lightweight Git tag
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SOURCE_SHA: ${{ env.SOURCE_SHA }}
+        run: |
+          git -C source config user.name "github-actions[bot]"
+          git -C source config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C source tag "$VERSION" "$SOURCE_SHA"
+          git -C source -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w 0)" \
+            push origin "refs/tags/$VERSION"
+          echo "- Created lightweight tag: [$VERSION](https://github.com/slauriDev/OpenVK-Material-Music/tree/$VERSION)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Finish Telegram status
+        if: success()
+        continue-on-error: true
+        working-directory: source
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_DM_CHAT_ID: ${{ secrets.TELEGRAM_DM_CHAT_ID }}
+        run: |
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_DM_CHAT_ID" ]; then
+            python3 .github/scripts/telegram_status.py finish
+          fi
+
+      - name: Notify Telegram about failure
+        if: failure()
+        continue-on-error: true
+        working-directory: source
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_DM_CHAT_ID: ${{ secrets.TELEGRAM_DM_CHAT_ID }}
+          FAILED_STAGE: ${{ steps.build_apk.outcome == 'failure' && 'Сборка APK' || 'Подготовка окружения' }}
+        run: |
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_DM_CHAT_ID" ]; then
+            python3 .github/scripts/telegram_status.py fail \
+              --stage "$FAILED_STAGE" \
+              --log "$RUNNER_TEMP/build-apk.log" \
+              --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
