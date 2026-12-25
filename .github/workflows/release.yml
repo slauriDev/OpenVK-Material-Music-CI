@@ -191,21 +191,16 @@ jobs:
           run_url = f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}'
           commit_url = f'https://github.com/slauriDev/OpenVK-Material-Music/commit/{sha}'
           caption = (
-              f'<b>OpenVK Material Music · Release {version}</b>\\n'
-              f'Commit: <a href="{commit_url}">{sha[:8]}</a>\\n'
-              f'{html.escape(title)}\\n'
+              f'<b>OpenVK Material Music · Release {version}</b>\n'
+              f'Commit: <a href="{commit_url}">{sha[:8]}</a>\n'
+              f'{html.escape(title)}\n'
               f'<a href="{run_url}">Лог сборки</a>'
           )
-          with open(os.environ["GITHUB_ENV"], "a") as f:
-              f.write("TELEGRAM_CAPTION<<EOF\\n" + caption + "\\nEOF\\n")
+          delimiter = "OVK_TELEGRAM_CAPTION_EOF"
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              f.write(f"TELEGRAM_CAPTION<<{delimiter}\n{caption}\n{delimiter}\n")
           PY
-          curl --fail-with-body --silent --show-error \\
-            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \\
-            --form-string "chat_id=${TELEGRAM_CHAT_ID}" \\
-            --form "document=@output/OpenVK-Material-Music-${VERSION}.zip" \\
-            --form-string "caption=${TELEGRAM_CAPTION}" \\
-            --form-string "parse_mode=HTML"
-
+          curl --fail-with-body --silent --show-error --url "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" --form-string "chat_id=${TELEGRAM_CHAT_ID}" --form "document=@output/OpenVK-Material-Music-${VERSION}.zip" --form-string "caption=${TELEGRAM_CAPTION}" --form-string "parse_mode=HTML"
       - name: Finish Telegram status
         if: success()
         continue-on-error: true
